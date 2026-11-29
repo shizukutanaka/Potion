@@ -232,6 +232,7 @@ public class Startup
         app.UseMiddleware<RequestMetricsMiddleware>();
         app.UseRouting();
         app.UseRateLimiter();
+        app.UseMiddleware<CollaborationOriginValidationMiddleware>();
 
         // Map Prometheus metrics endpoint (OpenTelemetry export)
         app.UseEndpoints(endpoints =>
