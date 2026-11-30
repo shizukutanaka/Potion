@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 
 namespace Potion.Service.Options;
 
@@ -91,8 +92,17 @@ public sealed class MaintenanceWindowOption
     public List<DayOfWeek> DaysOfWeek { get; set; } = Enum.GetValues<DayOfWeek>().ToList();
 }
 
-public static class RemediationPolicyOptionsValidators
+public static partial class RemediationPolicyOptionsValidators
 {
+    private const string TaskNamePattern = @"^[a-zA-Z0-9_\-\.]{1,64}$";
+    private const string MaintenanceWindowTimePattern = @"^([01]?\d|2[0-3]):[0-5]\d$";
+
+    [GeneratedRegex(TaskNamePattern)]
+    private static partial Regex TaskNameRegex();
+
+    [GeneratedRegex(MaintenanceWindowTimePattern)]
+    private static partial Regex MaintenanceWindowTimeRegex();
+
     public static bool HasUniqueTaskNames(RemediationPolicyOptions options)
     {
         // An empty task set vacuously has unique names — a flag-enabled service
@@ -110,6 +120,92 @@ public static class RemediationPolicyOptionsValidators
         }
 
         return taskNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() == taskNames.Count;
+    }
+
+    public static bool ItemFieldsAreValid(RemediationPolicyOptions options)
+    {
+        var violations = new List<string>();
+
+        void AddTaskViolation(RemediationTaskOption task, string fieldName)
+        {
+            var taskName = string.IsNullOrEmpty(task.Name) ? "<empty>" : task.Name;
+            violations.Add($"Task '{taskName}': {fieldName}");
+        }
+
+        void AddWindowViolation(MaintenanceWindowOption window, string fieldName)
+        {
+            var windowTag = string.IsNullOrEmpty(window.Tag) ? "<empty>" : window.Tag;
+            violations.Add($"Maintenance window '{windowTag}': {fieldName}");
+        }
+
+        foreach (var task in options.Tasks)
+        {
+            if (string.IsNullOrEmpty(task.Name) || !TaskNameRegex().IsMatch(task.Name))
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.Name));
+            }
+
+            if (string.IsNullOrEmpty(task.DisplayName) || task.DisplayName.Length > 128)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.DisplayName));
+            }
+
+            if (string.IsNullOrEmpty(task.Command) || task.Command.Length > 260)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.Command));
+            }
+
+            if ((task.Arguments?.Length ?? 0) > 512)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.Arguments));
+            }
+
+            if (task.RunEveryMinutes is < 5 or > 10080)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.RunEveryMinutes));
+            }
+
+            if (task.TimeoutSeconds is < 60 or > 14400)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.TimeoutSeconds));
+            }
+
+            if (task.MaxRetries is < 0 or > 10)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.MaxRetries));
+            }
+
+            if (task.RetryBackoffSeconds is < 1 or > 3600)
+            {
+                AddTaskViolation(task, nameof(RemediationTaskOption.RetryBackoffSeconds));
+            }
+        }
+
+        foreach (var window in options.MaintenanceWindows)
+        {
+            if (string.IsNullOrEmpty(window.Tag) || window.Tag.Length > 64)
+            {
+                AddWindowViolation(window, nameof(MaintenanceWindowOption.Tag));
+            }
+
+            if (string.IsNullOrEmpty(window.StartTime) || !MaintenanceWindowTimeRegex().IsMatch(window.StartTime))
+            {
+                AddWindowViolation(window, nameof(MaintenanceWindowOption.StartTime));
+            }
+
+            if (string.IsNullOrEmpty(window.EndTime) || !MaintenanceWindowTimeRegex().IsMatch(window.EndTime))
+            {
+                AddWindowViolation(window, nameof(MaintenanceWindowOption.EndTime));
+            }
+        }
+
+        if (violations.Count > 0)
+        {
+            throw new ValidationException(
+                $"Task or maintenance window fields outside their declared ranges: {string.Join("; ", violations)}");
+        }
+
+        return true;
     }
 
     public static bool CommandsAreAllowlisted(RemediationPolicyOptions options)

@@ -296,4 +296,152 @@ public sealed class RemediationPolicyValidatorsTests
         Assert.Throws<System.ComponentModel.DataAnnotations.ValidationException>(
             () => RemediationPolicyOptionsValidators.ArgumentsAreAllowlisted(options));
     }
+
+    [Fact]
+    public void ItemFields_WindowStartTimeWithDayComponent_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption { Tag = "bad-date", StartTime = "1.02:00" }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("bad-date", ex.Message);
+        Assert.Contains(nameof(MaintenanceWindowOption.StartTime), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_WindowStartTimeNegative_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption { Tag = "negative", StartTime = "-02:00" }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("negative", ex.Message);
+        Assert.Contains(nameof(MaintenanceWindowOption.StartTime), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_TaskRunEveryMinutesBelowRange_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            Tasks =
+            {
+                new RemediationTaskOption
+                {
+                    Name = "interval",
+                    DisplayName = "Interval task",
+                    Command = "sfc.exe",
+                    RunEveryMinutes = 0
+                }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("interval", ex.Message);
+        Assert.Contains(nameof(RemediationTaskOption.RunEveryMinutes), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_TaskTimeoutBelowRange_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            Tasks =
+            {
+                new RemediationTaskOption
+                {
+                    Name = "timeout",
+                    DisplayName = "Timeout task",
+                    Command = "sfc.exe",
+                    TimeoutSeconds = 0
+                }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("timeout", ex.Message);
+        Assert.Contains(nameof(RemediationTaskOption.TimeoutSeconds), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_TaskMaxRetriesAboveRange_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            Tasks =
+            {
+                new RemediationTaskOption
+                {
+                    Name = "retries",
+                    DisplayName = "Retry task",
+                    Command = "sfc.exe",
+                    MaxRetries = 999
+                }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("retries", ex.Message);
+        Assert.Contains(nameof(RemediationTaskOption.MaxRetries), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_TaskNameViolatingPattern_Throws()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            Tasks =
+            {
+                new RemediationTaskOption
+                {
+                    Name = "bad name!",
+                    DisplayName = "Badly named task",
+                    Command = "sfc.exe"
+                }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+        Assert.Contains("bad name!", ex.Message);
+        Assert.Contains(nameof(RemediationTaskOption.Name), ex.Message);
+    }
+
+    [Fact]
+    public void ItemFields_DefaultedValidTaskAndWindow_IsValid()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            Tasks =
+            {
+                new RemediationTaskOption
+                {
+                    Name = "cleanup",
+                    DisplayName = "Cleanup task",
+                    Command = "sfc.exe"
+                }
+            },
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption { Tag = "nightly", StartTime = "01:00", EndTime = "03:00" }
+            }
+        };
+
+        Assert.True(RemediationPolicyOptionsValidators.ItemFieldsAreValid(options));
+    }
 }
