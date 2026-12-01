@@ -139,6 +139,7 @@ public class Startup
                 .Validate(RemediationPolicyOptionsValidators.ArgumentsAreAllowlisted, "Remediation policy uses arguments outside the command argument allowlist.")
                 .Validate(RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid, "Remediation policy contains invalid maintenance windows.")
                 .Validate(RemediationPolicyOptionsValidators.MaintenanceWindowReferencesAreValid, "Remediation policy tasks reference undefined maintenance window tags.")
+                .Validate(RemediationPolicyOptionsValidators.ItemFieldsAreValid, "Remediation policy contains task or maintenance window fields outside their declared ranges.")
                 .ValidateOnStart();
             services.AddSingleton<IProcessRunner, ProcessRunner>();
             services.AddSingleton<ICommandValidator, CommandValidator>();
