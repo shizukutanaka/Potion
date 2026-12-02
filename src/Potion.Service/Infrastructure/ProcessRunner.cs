@@ -102,56 +102,10 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
             process.StartInfo.WorkingDirectory = Path.GetDirectoryName(startInfo.FileName) ?? Environment.CurrentDirectory;
         }
 
-        var outputBuffer = new StringBuilder(capacity: Math.Min(MaxCapturedCharacters, 4_096));
-        var errorBuffer = new StringBuilder(capacity: Math.Min(MaxCapturedCharacters, 4_096));
+        var outputBuffer = new StringBuilder(capacity: 4_096);
+        var errorBuffer = new StringBuilder(capacity: 4_096);
         var outputTruncated = false;
         var errorTruncated = false;
-        var outputQueue = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var errorQueue = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var outputLock = new object();
-        var errorLock = new object();
-        var outputTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var errorTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        // バッファ処理をバックグラウンドで継続的に実行
-        var processingCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var outputProcessingTask = Task.Run(() => ProcessQueueContinuously(outputQueue, outputBuffer, ref outputTruncated, outputLock, processingCts.Token));
-        var errorProcessingTask = Task.Run(() => ProcessQueueContinuously(errorQueue, errorBuffer, ref errorTruncated, errorLock, processingCts.Token));
-
-        // args.Data is a full output line; empty strings are real blank lines
-        // in the child's output and must be captured, not dropped.
-        void AppendWithLimit(System.Collections.Concurrent.ConcurrentQueue<string> queue, string data)
-        {
-            queue.Enqueue(data);
-        }
-
-        process.OutputDataReceived += (_, args) =>
-        {
-            if (args.Data is null)
-            {
-                outputTcs.TrySetResult(true);
-                return;
-            }
-
-            if (!Volatile.Read(ref outputTruncated))
-            {
-                AppendWithLimit(outputQueue, args.Data);
-            }
-        };
-
-        process.ErrorDataReceived += (_, args) =>
-        {
-            if (args.Data is null)
-            {
-                errorTcs.TrySetResult(true);
-                return;
-            }
-
-            if (!Volatile.Read(ref errorTruncated))
-            {
-                AppendWithLimit(errorQueue, args.Data);
-            }
-        };
 
         var stopwatch = Stopwatch.StartNew();
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -161,6 +115,8 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
         }
 
         SafeFileHandle? jobHandle = null;
+        Task<bool>? outputCaptureTask = null;
+        Task<bool>? errorCaptureTask = null;
         if (OperatingSystem.IsWindows())
         {
             jobHandle = CreateAndConfigureJobObject();
@@ -182,16 +138,15 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
                 }
             }
 
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+            outputCaptureTask = CaptureStreamAsync(process.StandardOutput, outputBuffer);
+            errorCaptureTask = CaptureStreamAsync(process.StandardError, errorBuffer);
 
-            var waitForExitTask = process.WaitForExitAsync(linkedCts.Token);
             try
             {
-                await Task.WhenAll(
-                    waitForExitTask,
-                    outputTcs.Task.WaitAsync(linkedCts.Token),
-                    errorTcs.Task.WaitAsync(linkedCts.Token));
+                await process.WaitForExitAsync(linkedCts.Token);
+                await Task.WhenAll(outputCaptureTask, errorCaptureTask).WaitAsync(linkedCts.Token);
+                outputTruncated = outputCaptureTask.Result;
+                errorTruncated = errorCaptureTask.Result;
             }
             catch (OperationCanceledException) when (linkedCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -212,19 +167,7 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
         }
         finally
         {
-            outputTcs.TrySetResult(true);
-            errorTcs.TrySetResult(true);
             stopwatch.Stop();
-
-            // バックグラウンド処理をキャンセル
-            processingCts.Cancel();
-
-            // バックグラウンド処理が完了するのを待つ
-            await Task.WhenAll(outputProcessingTask, errorProcessingTask);
-
-            // キューに残っているデータを確実に処理
-            FlushRemainingData(outputQueue, outputLock, outputBuffer, ref outputTruncated);
-            FlushRemainingData(errorQueue, errorLock, errorBuffer, ref errorTruncated);
 
             try
             {
@@ -238,8 +181,25 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
                 // Process was never started (e.g. executable not found)
             }
 
+            if (outputCaptureTask is not null && errorCaptureTask is not null)
+            {
+                if (!outputCaptureTask.IsCompleted || !errorCaptureTask.IsCompleted)
+                {
+                    try { process.StandardOutput.Close(); } catch { }
+                    try { process.StandardError.Close(); } catch { }
+                }
+
+                try
+                {
+                    await Task.WhenAll(outputCaptureTask, errorCaptureTask);
+                }
+                catch
+                {
+                    // The execution error or cancellation already being thrown is the operative result.
+                }
+            }
+
             jobHandle?.Dispose();
-            processingCts.Dispose();
         }
 
         // PeakWorkingSet64 throws InvalidOperationException on Unix once the
@@ -288,90 +248,31 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
             errorTruncated);
     }
 
-    private static void ProcessQueueContinuously(System.Collections.Concurrent.ConcurrentQueue<string> queue, StringBuilder buffer, ref bool truncated, object sync, CancellationToken cancellationToken)
+    private static async Task<bool> CaptureStreamAsync(StreamReader reader, StringBuilder buffer)
     {
-        try
+        var chunk = new char[4_096];
+        var truncated = false;
+
+        while (true)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            var read = await reader.ReadAsync(chunk.AsMemory(0, chunk.Length));
+            if (read == 0)
             {
-                var batchSize = 0;
-                var items = new List<string>();
-
-                // バッチでアイテムを取得（ロック時間を最小化）
-                while (batchSize < 100 && queue.TryDequeue(out var item))
-                {
-                    items.Add(item);
-                    batchSize++;
-                }
-
-                if (batchSize == 0)
-                {
-                    // キューが空になったら少し待機
-                    Thread.Sleep(1);
-                    continue;
-                }
-
-                // バッチ処理
-                lock (sync)
-                {
-                    foreach (var item in items)
-                    {
-                        if (Volatile.Read(ref truncated) || cancellationToken.IsCancellationRequested)
-                        {
-                            return;
-                        }
-
-                        var remaining = MaxCapturedCharacters - buffer.Length;
-                        if (remaining <= 0)
-                        {
-                            Volatile.Write(ref truncated, true);
-                            return;
-                        }
-
-                        var toAppend = item.Length > remaining ? item[..remaining] : item;
-                        buffer.AppendLine(toAppend);
-
-                        if (toAppend.Length < item.Length)
-                        {
-                            Volatile.Write(ref truncated, true);
-                            return;
-                        }
-                    }
-                }
+                return truncated;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // 正常終了
-        }
-    }
 
-    private static void FlushRemainingData(System.Collections.Concurrent.ConcurrentQueue<string> queue, object sync, StringBuilder buffer, ref bool truncated)
-    {
-        lock (sync)
-        {
-            while (queue.TryDequeue(out var item))
+            var remaining = MaxCapturedCharacters - buffer.Length;
+            if (remaining <= 0)
             {
-                if (Volatile.Read(ref truncated))
-                {
-                    return;
-                }
+                truncated = true;
+                continue;
+            }
 
-                var remaining = MaxCapturedCharacters - buffer.Length;
-                if (remaining <= 0)
-                {
-                    Volatile.Write(ref truncated, true);
-                    return;
-                }
-
-                var toAppend = item.Length > remaining ? item[..remaining] : item;
-                buffer.AppendLine(toAppend);
-
-                if (toAppend.Length < item.Length)
-                {
-                    Volatile.Write(ref truncated, true);
-                    return;
-                }
+            var toCapture = Math.Min(read, remaining);
+            buffer.Append(chunk, 0, toCapture);
+            if (toCapture < read)
+            {
+                truncated = true;
             }
         }
     }
