@@ -250,18 +250,29 @@ public class ProcessRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_LargeOutput_TruncatesProperly()
     {
-        if (!TestEnvironment.IsWindows) return; // cmd.exe は Windows 専用
-
-        // Arrange - Create a command that generates large output
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = "cmd.exe",
-            Arguments = "/c for /L %i in (1,1,1000) do @echo This is line %i",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
+        // 1400 × (100 chars + newline) exceeds the 128,000-character capture
+        // ceiling on both Windows and Unix; the previous 1000 short lines stayed
+        // below the ceiling and never exercised truncation.
+        var outputLine = new string('x', 100);
+        var startInfo = TestEnvironment.IsWindows
+            ? new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c for /L %i in (1,1,1400) do @echo {outputLine}",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+            : new ProcessStartInfo
+            {
+                FileName = "/bin/sh",
+                Arguments = $"-c \"i=0; while [ $i -lt 1400 ]; do echo {outputLine}; i=$((i+1)); done\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
         var timeout = TimeSpan.FromSeconds(10);
         var cancellationToken = CancellationToken.None;
 
@@ -270,6 +281,7 @@ public class ProcessRunnerTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
+        Assert.True(result.StandardOutputTruncated);
         Assert.True(result.StandardOutput.Length <= 128000); // MaxCapturedCharacters
         Assert.Equal(0, result.ExitCode);
     }
