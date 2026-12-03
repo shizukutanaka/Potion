@@ -314,13 +314,13 @@ public class Startup
                                 continue;
                             }
 
-                            var status = alert.TryGetProperty("status", out var s) ? s.GetString() : "unknown";
+                            var status = alert.TryGetProperty("status", out var s) ? GetStringOrFallback(s, "unknown") : "unknown";
                             var name = alert.TryGetProperty("labels", out var l)
                                 && l.ValueKind == JsonValueKind.Object
-                                && l.TryGetProperty("alertname", out var an) ? an.GetString() : "unknown";
+                                && l.TryGetProperty("alertname", out var an) ? GetStringOrFallback(an, "unknown") : "unknown";
                             var summary = alert.TryGetProperty("annotations", out var a)
                                 && a.ValueKind == JsonValueKind.Object
-                                && a.TryGetProperty("summary", out var sum) ? sum.GetString() : null;
+                                && a.TryGetProperty("summary", out var sum) ? GetStringOrFallback(sum, null) : null;
 
                             if (status == "resolved")
                             {
@@ -343,4 +343,7 @@ public class Startup
             endpoints.MapPrometheusScrapingEndpoint();
         });
     }
+
+    internal static string? GetStringOrFallback(JsonElement element, string? fallback) =>
+        element.ValueKind == JsonValueKind.String ? element.GetString() : fallback;
 }
