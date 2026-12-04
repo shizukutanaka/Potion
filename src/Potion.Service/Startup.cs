@@ -304,8 +304,7 @@ public class Startup
 
                 using (document)
                 {
-                    if (document.RootElement.TryGetProperty("alerts", out var alerts)
-                        && alerts.ValueKind == JsonValueKind.Array)
+                    if (TryGetAlertsArray(document.RootElement, out var alerts))
                     {
                         foreach (var alert in alerts.EnumerateArray())
                         {
@@ -342,6 +341,14 @@ public class Startup
             // Prometheus metrics endpoint for scraping
             endpoints.MapPrometheusScrapingEndpoint();
         });
+    }
+
+    internal static bool TryGetAlertsArray(JsonElement root, out JsonElement alerts)
+    {
+        alerts = default;
+        return root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("alerts", out alerts)
+            && alerts.ValueKind == JsonValueKind.Array;
     }
 
     internal static string? GetStringOrFallback(JsonElement element, string? fallback) =>
