@@ -50,4 +50,43 @@ public sealed class WebhookFieldTypeGuardTests
 
         Assert.Equal(string.Empty, Startup.GetStringOrFallback(document.RootElement, "unknown"));
     }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"x\"")]
+    [InlineData("123")]
+    [InlineData("null")]
+    [InlineData("true")]
+    public void TryGetAlertsArray_NonObjectRoot_ReturnsFalseWithoutThrowing(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        Assert.False(Startup.TryGetAlertsArray(document.RootElement, out _));
+    }
+
+    [Fact]
+    public void TryGetAlertsArray_ObjectWithoutAlerts_ReturnsFalse()
+    {
+        using var document = JsonDocument.Parse("{}");
+
+        Assert.False(Startup.TryGetAlertsArray(document.RootElement, out _));
+    }
+
+    [Fact]
+    public void TryGetAlertsArray_AlertsIsNotArray_ReturnsFalse()
+    {
+        using var document = JsonDocument.Parse("{\"alerts\":{}}");
+
+        Assert.False(Startup.TryGetAlertsArray(document.RootElement, out _));
+    }
+
+    [Fact]
+    public void TryGetAlertsArray_AlertsArray_ReturnsTrueAndElementsAreReadable()
+    {
+        using var document = JsonDocument.Parse("{\"alerts\":[{\"status\":\"firing\"}]}");
+
+        Assert.True(Startup.TryGetAlertsArray(document.RootElement, out var alerts));
+        var alert = Assert.Single(alerts.EnumerateArray());
+        Assert.Equal("firing", alert.GetProperty("status").GetString());
+    }
 }
