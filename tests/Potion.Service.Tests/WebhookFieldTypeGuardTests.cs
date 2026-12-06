@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json;
 using Xunit;
 
@@ -88,5 +89,47 @@ public sealed class WebhookFieldTypeGuardTests
         Assert.True(Startup.TryGetAlertsArray(document.RootElement, out var alerts));
         var alert = Assert.Single(alerts.EnumerateArray());
         Assert.Equal("firing", alert.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public void GetAlertsToProcessCount_ArrayBelowLimit_ReturnsAllAlerts()
+    {
+        using var document = CreateArrayDocument(999);
+
+        Assert.Equal(999, Startup.GetAlertsToProcessCount(document.RootElement));
+    }
+
+    [Fact]
+    public void GetAlertsToProcessCount_ArrayAtLimit_ReturnsLimit()
+    {
+        using var document = CreateArrayDocument(1000);
+
+        Assert.Equal(1000, Startup.GetAlertsToProcessCount(document.RootElement));
+    }
+
+    [Fact]
+    public void GetAlertsToProcessCount_ArrayAboveLimit_ClampsToLimit()
+    {
+        using var document = CreateArrayDocument(1001);
+
+        Assert.Equal(1000, Startup.GetAlertsToProcessCount(document.RootElement));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("1")]
+    [InlineData("\"x\"")]
+    [InlineData("null")]
+    public void GetAlertsToProcessCount_NonArray_ReturnsZero(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        Assert.Equal(0, Startup.GetAlertsToProcessCount(document.RootElement));
+    }
+
+    private static JsonDocument CreateArrayDocument(int count)
+    {
+        var json = "[" + string.Join(",", Enumerable.Repeat("null", count)) + "]";
+        return JsonDocument.Parse(json);
     }
 }

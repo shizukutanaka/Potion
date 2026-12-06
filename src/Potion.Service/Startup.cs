@@ -18,6 +18,8 @@ namespace Potion.Service;
 
 public class Startup
 {
+    internal const int MaxAlertsPerWebhookPayload = 1000;
+
     public Startup(IConfiguration configuration)
     {
         Configuration = configuration;
@@ -306,7 +308,17 @@ public class Startup
                 {
                     if (TryGetAlertsArray(document.RootElement, out var alerts))
                     {
-                        foreach (var alert in alerts.EnumerateArray())
+                        var totalAlerts = alerts.GetArrayLength();
+                        var alertsToProcess = GetAlertsToProcessCount(alerts);
+                        if (totalAlerts > MaxAlertsPerWebhookPayload)
+                        {
+                            logger.LogWarning(
+                                "Alertmanager webhook payload contains {TotalAlerts} alerts; processing only the first {MaxAlerts} alerts.",
+                                totalAlerts,
+                                MaxAlertsPerWebhookPayload);
+                        }
+
+                        foreach (var alert in alerts.EnumerateArray().Take(alertsToProcess))
                         {
                             if (alert.ValueKind != JsonValueKind.Object)
                             {
@@ -349,6 +361,16 @@ public class Startup
         return root.ValueKind == JsonValueKind.Object
             && root.TryGetProperty("alerts", out alerts)
             && alerts.ValueKind == JsonValueKind.Array;
+    }
+
+    internal static int GetAlertsToProcessCount(JsonElement alerts)
+    {
+        if (alerts.ValueKind != JsonValueKind.Array)
+        {
+            return 0;
+        }
+
+        return Math.Min(alerts.GetArrayLength(), MaxAlertsPerWebhookPayload);
     }
 
     internal static string? GetStringOrFallback(JsonElement element, string? fallback) =>
