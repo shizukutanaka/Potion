@@ -9,6 +9,7 @@ using System.Management;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -391,6 +392,8 @@ public sealed class SystemHealthMonitor : ISystemHealthMonitor, IDisposable
 /// </summary>
 internal sealed class SystemMetricsSampler : IDisposable
 {
+    internal const int MaxProbeOutputCharacters = 1_048_576;
+
     private PerformanceCounter? _cpuCounter;
     private PerformanceCounter? _diskReadCounter;
     private PerformanceCounter? _diskWriteCounter;
@@ -981,7 +984,7 @@ internal sealed class SystemMetricsSampler : IDisposable
     // and a child that has not exited by then is killed rather than left
     // running. `Output` is null when the probe could not be started or did not
     // exit in time.
-    private static (string? Output, bool Exited, int ExitCode) RunProbe(ProcessStartInfo startInfo, int timeoutMs)
+    internal static (string? Output, bool Exited, int ExitCode) RunProbe(ProcessStartInfo startInfo, int timeoutMs)
     {
         using var proc = Process.Start(startInfo);
         if (proc is null)
@@ -990,7 +993,7 @@ internal sealed class SystemMetricsSampler : IDisposable
         }
 
         var stdoutTask = startInfo.RedirectStandardOutput
-            ? proc.StandardOutput.ReadToEndAsync()
+            ? CaptureProbeOutputAsync(proc.StandardOutput)
             : Task.FromResult(string.Empty);
         if (startInfo.RedirectStandardError)
         {
@@ -1012,6 +1015,27 @@ internal sealed class SystemMetricsSampler : IDisposable
 
         // The process has exited; the stdout drain completes once the pipe closes.
         return (stdoutTask.Result, true, proc.ExitCode);
+    }
+
+    private static async Task<string> CaptureProbeOutputAsync(StreamReader reader)
+    {
+        var chunk = new char[4_096];
+        var captured = new StringBuilder(capacity: 4_096);
+
+        while (true)
+        {
+            var read = await reader.ReadAsync(chunk.AsMemory(0, chunk.Length));
+            if (read == 0)
+            {
+                return captured.ToString();
+            }
+
+            var remaining = MaxProbeOutputCharacters - captured.Length;
+            if (remaining > 0)
+            {
+                captured.Append(chunk, 0, Math.Min(read, remaining));
+            }
+        }
     }
 
     // launchd is the macOS service manager — `launchctl list` prints one row
