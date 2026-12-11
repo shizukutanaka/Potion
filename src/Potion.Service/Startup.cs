@@ -19,6 +19,10 @@ namespace Potion.Service;
 public class Startup
 {
     internal const int MaxAlertsPerWebhookPayload = 1000;
+    // Alertmanager payloads are small; 1 MiB is far beyond any legitimate
+    // payload at MaxAlertsPerWebhookPayload and bounds what the anonymous
+    // endpoint can force the parser to hold in memory.
+    internal const int MaxWebhookPayloadBytes = 1_048_576;
 
     public Startup(IConfiguration configuration)
     {
@@ -293,10 +297,28 @@ public class Startup
                 var logger = loggerFactory.CreateLogger("Potion.Alerts.Webhook");
                 var received = 0;
 
+                if (ctx.Request.ContentLength > MaxWebhookPayloadBytes)
+                {
+                    logger.LogWarning(
+                        "Rejected alertmanager webhook payload: declared Content-Length {ContentLength} exceeds the {MaxBytes}-byte limit.",
+                        ctx.Request.ContentLength,
+                        MaxWebhookPayloadBytes);
+                    return Results.Json(new { error = "payload too large" }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+
+                var (payload, tooLarge) = await ReadWebhookPayloadAsync(ctx.Request.Body, MaxWebhookPayloadBytes, ct);
+                if (tooLarge)
+                {
+                    logger.LogWarning(
+                        "Rejected alertmanager webhook payload: body exceeds the {MaxBytes}-byte limit.",
+                        MaxWebhookPayloadBytes);
+                    return Results.Json(new { error = "payload too large" }, statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+
                 JsonDocument document;
                 try
                 {
-                    document = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ct);
+                    document = JsonDocument.Parse(payload);
                 }
                 catch (JsonException ex)
                 {
@@ -353,6 +375,33 @@ public class Startup
             // Prometheus metrics endpoint for scraping
             endpoints.MapPrometheusScrapingEndpoint();
         });
+    }
+
+    // Reads at most maxBytes + 1 bytes so chunked bodies (no Content-Length)
+    // are cut off at the same limit as declared ones. The +1 byte is what
+    // distinguishes "exactly at the limit" from "over the limit".
+    internal static async Task<(byte[]? Payload, bool TooLarge)> ReadWebhookPayloadAsync(
+        Stream body, int maxBytes, CancellationToken cancellationToken = default)
+    {
+        var buffer = new byte[maxBytes + 1];
+        var total = 0;
+        while (total < buffer.Length)
+        {
+            var read = await body.ReadAsync(buffer.AsMemory(total, buffer.Length - total), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+        }
+
+        if (total > maxBytes)
+        {
+            return (null, true);
+        }
+
+        return (buffer[..total], false);
     }
 
     internal static bool TryGetAlertsArray(JsonElement root, out JsonElement alerts)
