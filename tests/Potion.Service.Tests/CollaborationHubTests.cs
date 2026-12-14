@@ -235,4 +235,92 @@ public sealed class CollaborationHubTests
             c => c.SendCoreAsync("Unsubscribed", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
+    [Fact]
+    public async Task SubscribeToAlerts_AfterThirtyTwoDistinctTypes_IgnoresThirtyThird()
+    {
+        var d = CreateHub(connectionId: "conn-1");
+
+        for (var i = 0; i < CollaborationService.MaxAlertSubscriptionsPerConnection; i++)
+        {
+            await d.Hub.SubscribeToAlerts($"alert-{i}");
+        }
+        await d.Hub.SubscribeToAlerts("alert-32");
+
+        d.Groups.Verify(
+            g => g.AddToGroupAsync("conn-1", "alerts-alert-32", It.IsAny<CancellationToken>()),
+            Times.Never);
+        d.Caller.Verify(
+            c => c.SendCoreAsync("Subscribed", It.Is<object[]>(a => (string)a[0] == "alert-32"), It.IsAny<CancellationToken>()),
+            Times.Never);
+        d.Caller.Verify(
+            c => c.SendCoreAsync("Subscribed", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(CollaborationService.MaxAlertSubscriptionsPerConnection));
+    }
+
+    [Fact]
+    public async Task SubscribeToAlerts_RepeatSameType_DoesNotConsumeSubscriptionSlots()
+    {
+        var d = CreateHub(connectionId: "conn-1");
+
+        for (var i = 0; i < CollaborationService.MaxAlertSubscriptionsPerConnection + 5; i++)
+        {
+            await d.Hub.SubscribeToAlerts("cpu");
+        }
+        for (var i = 1; i < CollaborationService.MaxAlertSubscriptionsPerConnection; i++)
+        {
+            await d.Hub.SubscribeToAlerts($"alert-{i}");
+        }
+
+        d.Groups.Verify(
+            g => g.AddToGroupAsync("conn-1", "alerts-alert-31", It.IsAny<CancellationToken>()),
+            Times.Once);
+        d.Caller.Verify(
+            c => c.SendCoreAsync("Subscribed", It.Is<object[]>(a => (string)a[0] == "alert-31"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task UnsubscribeFromAlerts_ReleasesSlotForAnotherType()
+    {
+        var d = CreateHub(connectionId: "conn-1");
+        for (var i = 0; i < CollaborationService.MaxAlertSubscriptionsPerConnection; i++)
+        {
+            await d.Hub.SubscribeToAlerts($"alert-{i}");
+        }
+
+        await d.Hub.UnsubscribeFromAlerts("alert-0");
+        await d.Hub.SubscribeToAlerts("alert-32");
+
+        d.Groups.Verify(
+            g => g.AddToGroupAsync("conn-1", "alerts-alert-32", It.IsAny<CancellationToken>()),
+            Times.Once);
+        d.Caller.Verify(
+            c => c.SendCoreAsync("Subscribed", It.Is<object[]>(a => (string)a[0] == "alert-32"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task OnDisconnected_ClearsSubscriptionSlotsForConnection()
+    {
+        var d = CreateHub(connectionId: "conn-1");
+        await d.Hub.OnConnectedAsync();
+        for (var i = 0; i < CollaborationService.MaxAlertSubscriptionsPerConnection; i++)
+        {
+            await d.Hub.SubscribeToAlerts($"pre-{i}");
+        }
+
+        await d.Hub.OnDisconnectedAsync(null);
+        for (var i = 0; i < CollaborationService.MaxAlertSubscriptionsPerConnection; i++)
+        {
+            await d.Hub.SubscribeToAlerts($"post-{i}");
+        }
+
+        d.Groups.Verify(
+            g => g.AddToGroupAsync("conn-1", "alerts-post-31", It.IsAny<CancellationToken>()),
+            Times.Once);
+        d.Caller.Verify(
+            c => c.SendCoreAsync("Subscribed", It.Is<object[]>(a => (string)a[0] == "post-31"), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
 }

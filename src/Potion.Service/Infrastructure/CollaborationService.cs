@@ -61,6 +61,10 @@ public class CollaborationHub : Hub
         {
             return;
         }
+        if (!_collaborationService.TryAddAlertSubscription(Context.ConnectionId, alertType))
+        {
+            return;
+        }
         await Groups.AddToGroupAsync(Context.ConnectionId, $"alerts-{alertType}");
         await Clients.Caller.SendAsync("Subscribed", alertType);
     }
@@ -72,6 +76,7 @@ public class CollaborationHub : Hub
             return;
         }
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"alerts-{alertType}");
+        _collaborationService.RemoveAlertSubscription(Context.ConnectionId, alertType);
         await Clients.Caller.SendAsync("Unsubscribed", alertType);
     }
 
@@ -92,11 +97,20 @@ public class CollaborationHub : Hub
 
 public class CollaborationService : IDisposable, IAsyncDisposable
 {
+    internal const int MaxAlertSubscriptionsPerConnection = 32;
+
+    private sealed class AlertSubscriptionSet
+    {
+        public object SyncRoot { get; } = new();
+        public HashSet<string> Types { get; } = new(StringComparer.Ordinal);
+    }
+
     private readonly ILogger<CollaborationService> _logger;
     private readonly CollaborationOptions _options;
     private readonly IHubContext<CollaborationHub> _hubContext;
     private readonly ISystemHealthMonitor _healthMonitor;
     private readonly ConcurrentDictionary<string, UserSession> _activeUsers = new();
+    private readonly ConcurrentDictionary<string, AlertSubscriptionSet> _alertSubscriptions = new();
     private readonly PeriodicAsyncLoop _healthBroadcastLoop;
     private static readonly TimeSpan HealthBroadcastInterval = TimeSpan.FromMinutes(1);
 
@@ -193,11 +207,42 @@ public class CollaborationService : IDisposable, IAsyncDisposable
 
     public async Task UserDisconnectedAsync(string connectionId)
     {
+        _alertSubscriptions.TryRemove(connectionId, out _);
         if (_activeUsers.TryRemove(connectionId, out var session))
         {
             session.IsActive = false;
             await BroadcastUserCountAsync();
             await _hubContext.Clients.All.SendAsync("UserDisconnected", session.UserId);
+        }
+    }
+
+    internal bool TryAddAlertSubscription(string connectionId, string alertType)
+    {
+        var subscriptions = _alertSubscriptions.GetOrAdd(connectionId, _ => new AlertSubscriptionSet());
+        lock (subscriptions.SyncRoot)
+        {
+            if (!subscriptions.Types.Add(alertType))
+            {
+                return true;
+            }
+            if (subscriptions.Types.Count <= MaxAlertSubscriptionsPerConnection)
+            {
+                return true;
+            }
+            subscriptions.Types.Remove(alertType);
+            return false;
+        }
+    }
+
+    internal void RemoveAlertSubscription(string connectionId, string alertType)
+    {
+        if (!_alertSubscriptions.TryGetValue(connectionId, out var subscriptions))
+        {
+            return;
+        }
+        lock (subscriptions.SyncRoot)
+        {
+            subscriptions.Types.Remove(alertType);
         }
     }
 
