@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed (詳細設定保存時の refreshInterval を起動時と同じ有限・正値ガードで保護)
+
+- NaN/0/非数が保存された場合に既存値を保持し、`setInterval(0/NaN)` による自動更新の最速スピンを防止（回帰テスト追加）
+
 ### Audit (ヘルスプローブ意味分離・デプロイ面の整合を監査 — 変更不要を確認)
 
 - `/health` は ready タグなしチェック（0件 = プロセス応答のみ）で純粋 liveness、`/health/ready` は `SystemReadinessCheck`（監視パイプラインの end-to-end サンプリング + CPU/メモリ/ディスク最悪値 ≥95% で Degraded）— 意味分離は正しい
