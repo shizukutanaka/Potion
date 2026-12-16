@@ -603,7 +603,9 @@ class PotionDashboard {
         this.applyTheme(settings.theme);
 
         // Apply refresh interval
-        this.refreshInterval = settings.refreshInterval * 1000;
+        if (Number.isFinite(settings.refreshInterval) && settings.refreshInterval > 0) {
+            this.refreshInterval = settings.refreshInterval * 1000;
+        }
         if (this.autoRefreshTimer) {
             clearInterval(this.autoRefreshTimer);
             if (settings.autoRefresh) {
