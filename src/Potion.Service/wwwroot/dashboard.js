@@ -1,4 +1,11 @@
 // Potion Service Dashboard - Enhanced Atlassian Design
+function selectElementByAttribute(selector, attributeName, value) {
+    if (value === null || value === undefined) return null;
+    const expectedValue = String(value);
+    return Array.from(document.querySelectorAll(selector)).find(element =>
+        element.getAttribute(attributeName) === expectedValue) || null;
+}
+
 class PotionDashboard {
     constructor() {
         this.apiBaseUrl = window.location.origin;
@@ -427,7 +434,7 @@ class PotionDashboard {
         document.querySelectorAll('.side-nav-link').forEach(item => {
             item.classList.remove('active');
         });
-        document.querySelector(`[data-action="show-section"][data-arg="${sectionName}"]`)?.classList.add('active');
+        selectElementByAttribute('[data-action="show-section"]', 'data-arg', sectionName)?.classList.add('active');
 
         // Update content sections
         document.querySelectorAll('.content-section').forEach(section => {
@@ -538,10 +545,16 @@ class PotionDashboard {
 
         // Set notification preferences
         if (settings.criticalAlerts) {
-            document.querySelector(`input[name="criticalAlerts"][value="${settings.criticalAlerts}"]`).checked = true;
+            const criticalAlertInput = selectElementByAttribute('input[name="criticalAlerts"]', 'value', settings.criticalAlerts);
+            if (criticalAlertInput) {
+                criticalAlertInput.checked = true;
+            }
         }
         if (settings.warningAlerts) {
-            document.querySelector(`input[name="warningAlerts"][value="${settings.warningAlerts}"]`).checked = true;
+            const warningAlertInput = selectElementByAttribute('input[name="warningAlerts"]', 'value', settings.warningAlerts);
+            if (warningAlertInput) {
+                warningAlertInput.checked = true;
+            }
         }
     }
 
@@ -894,7 +907,7 @@ class PotionDashboard {
         document.querySelectorAll('.search-category').forEach(cat => {
             cat.classList.remove('active');
         });
-        document.querySelector(`[data-category="${category}"]`).classList.add('active');
+        selectElementByAttribute('[data-category]', 'data-category', category)?.classList.add('active');
 
         // Re-run current search with new category
         const query = document.getElementById('advanced-search-input').value;
@@ -1409,7 +1422,7 @@ class PotionDashboard {
             th.classList.remove('sort-asc', 'sort-desc');
         });
 
-        const header = document.querySelector(`.logs-table th[data-column="${column}"]`);
+        const header = selectElementByAttribute('.logs-table th', 'data-column', column);
         if (header) {
             header.classList.add(`sort-${this.sortDirection}`);
         }
@@ -1522,7 +1535,7 @@ class PotionDashboard {
         }
 
         // Update UI
-        const alertItem = document.querySelector(`[data-alert-id="${alertId}"]`);
+        const alertItem = selectElementByAttribute('[data-alert-id]', 'data-alert-id', alertId);
         if (alertItem) {
             alertItem.classList.toggle('selected');
             const checkbox = alertItem.querySelector('.alert-checkbox');
@@ -1626,7 +1639,7 @@ class PotionDashboard {
     switchTab(tabName) {
         // Update tab buttons
         document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
-        document.querySelector(`[data-action="switch-tab" data-arg="${tabName}"]`).classList.add('active');
+        selectElementByAttribute('[data-action="switch-tab"]', 'data-arg', tabName)?.classList.add('active');
 
         // Update tab content
         document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
@@ -1919,7 +1932,7 @@ function filterAlerts(severity) {
 
     // Update active filter button
     filterButtons.forEach(btn => btn.classList.remove('active'));
-    document.querySelector(`[data-action="filter-alerts" data-arg="${severity}"]`).classList.add('active');
+    selectElementByAttribute('[data-action="filter-alerts"]', 'data-arg', severity)?.classList.add('active');
 
     // Filter alerts
     alerts.forEach(alert => {
@@ -1975,7 +1988,7 @@ function setTimeFilter(timeFilter) {
         document.querySelectorAll('.time-filter .btn').forEach(btn => {
             btn.classList.remove('active');
         });
-        document.querySelector(`[data-action="set-time-filter" data-arg="${timeFilter}"]`).classList.add('active');
+        selectElementByAttribute('[data-action="set-time-filter"]', 'data-arg', timeFilter)?.classList.add('active');
 
         window.dashboard.renderLogsTable();
     }

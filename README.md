@@ -70,7 +70,7 @@ Operator config layer (highest precedence — loaded last, after appsettings + e
 ## Tests
 
 ```powershell
-dotnet test Potion.sln   # 367/367 tests
+dotnet test Potion.sln   # 369/369 tests
 ```
 
 ## License
