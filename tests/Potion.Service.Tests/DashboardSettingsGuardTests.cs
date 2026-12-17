@@ -25,6 +25,30 @@ public sealed class DashboardSettingsGuardTests
             body);
     }
 
+    [Fact]
+    public void LoadCurrentSettings_MatchesSavedAlertValuesWithoutSelectorInterpolation()
+    {
+        var source = ReadDashboardJavaScript();
+        var body = ExtractMethodBody(source, "loadCurrentSettings");
+        var compactBody = Regex.Replace(body, @"\s+", " ");
+
+        Assert.DoesNotContain("querySelector(`", body);
+        Assert.Contains(
+            "const criticalAlertInput = selectElementByAttribute('input[name=\"criticalAlerts\"]', 'value', settings.criticalAlerts); if (criticalAlertInput) { criticalAlertInput.checked = true; }",
+            compactBody);
+        Assert.Contains(
+            "const warningAlertInput = selectElementByAttribute('input[name=\"warningAlerts\"]', 'value', settings.warningAlerts); if (warningAlertInput) { warningAlertInput.checked = true; }",
+            compactBody);
+
+        var helperBody = ExtractMethodBody(source, "function selectElementByAttribute");
+        var compactHelperBody = Regex.Replace(helperBody, @"\s+", " ");
+        Assert.Contains("document.querySelectorAll(selector)", compactHelperBody);
+        Assert.Contains("element.getAttribute(attributeName) === expectedValue", compactHelperBody);
+        Assert.DoesNotMatch(
+            new Regex(@"querySelector\(\s*`[^`]*\$\{", RegexOptions.Singleline),
+            source);
+    }
+
     private static string ReadDashboardJavaScript()
     {
         var outputCopy = Path.Combine(AppContext.BaseDirectory, "wwwroot", "dashboard.js");
