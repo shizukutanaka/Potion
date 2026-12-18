@@ -49,6 +49,21 @@ public sealed class DashboardSettingsGuardTests
             source);
     }
 
+    [Fact]
+    public void GetStoredSettings_FallsBackToEmptyObjectForNonObjectOrArrayJson()
+    {
+        var source = ReadDashboardJavaScript();
+        var body = ExtractMethodBody(source, "getStoredSettings");
+        var compactBody = Regex.Replace(body, @"\s+", " ");
+
+        Assert.Contains("const parsed = JSON.parse(stored);", compactBody);
+        Assert.Contains(
+            "if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { return {}; }",
+            compactBody);
+        Assert.Contains("return parsed;", compactBody);
+        Assert.DoesNotContain("return stored ? JSON.parse(stored) : {};", compactBody);
+    }
+
     private static string ReadDashboardJavaScript()
     {
         var outputCopy = Path.Combine(AppContext.BaseDirectory, "wwwroot", "dashboard.js");

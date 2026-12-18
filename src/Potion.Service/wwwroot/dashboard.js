@@ -597,7 +597,14 @@ class PotionDashboard {
     getStoredSettings() {
         try {
             const stored = localStorage.getItem('potion-dashboard-settings');
-            return stored ? JSON.parse(stored) : {};
+            if (!stored) {
+                return {};
+            }
+            const parsed = JSON.parse(stored);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return {};
+            }
+            return parsed;
         } catch {
             return {};
         }
