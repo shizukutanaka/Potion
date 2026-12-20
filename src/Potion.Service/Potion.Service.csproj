@@ -101,6 +101,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Potion.Service.Tests" />
+    <InternalsVisibleTo Include="Potion.ConfigTool" />
   </ItemGroup>
 
   <ItemGroup>

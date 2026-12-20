@@ -78,7 +78,7 @@ public class Startup
         services.AddSingleton<CollaborationService>();
         services.AddOptions<CollaborationOptions>()
             .Bind(Configuration.GetSection("Collaboration"))
-            .Validate(o => o.MaxConcurrentUsers > 0,
+            .Validate(OperatorConfigurationValidator.IsCollaborationValid,
                 "Collaboration:MaxConcurrentUsers must be positive (the hub is always mapped).")
             .ValidateOnStart();
 
@@ -119,14 +119,14 @@ public class Startup
             .ValidateOnStart();
         services.AddOptions<EventCorrelationOptions>()
             .Bind(Configuration.GetSection("EventCorrelation"))
-            .Validate(o => !o.Enabled || o.CorrelationWindowMinutes > 0,
+            .Validate(OperatorConfigurationValidator.IsEventCorrelationWindowValid,
                 "EventCorrelation:CorrelationWindowMinutes must be positive when enabled.")
-            .Validate(o => !o.Enabled || o.MaxEventsToCorrelate > 0,
+            .Validate(OperatorConfigurationValidator.IsEventCorrelationBufferValid,
                 "EventCorrelation:MaxEventsToCorrelate must be positive when enabled.")
             .ValidateOnStart();
         services.AddOptions<ComplianceOptions>()
             .Bind(Configuration.GetSection("Compliance"))
-            .Validate(o => !o.Enabled || o.ReportIntervalHours is >= 1 and <= 1193,
+            .Validate(OperatorConfigurationValidator.IsComplianceReportIntervalValid,
                 "Compliance:ReportIntervalHours must be 1-1193 hours when enabled.")
             .ValidateOnStart();
 

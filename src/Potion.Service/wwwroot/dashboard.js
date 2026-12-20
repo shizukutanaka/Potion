@@ -6,6 +6,18 @@ function selectElementByAttribute(selector, attributeName, value) {
         element.getAttribute(attributeName) === expectedValue) || null;
 }
 
+function isValidRefreshIntervalSeconds(value) {
+    return Number.isInteger(value) && value >= 5 && value <= 300;
+}
+
+function isValidItemsPerPage(value) {
+    return [25, 50, 100, 200].includes(value);
+}
+
+function isValidRetentionDays(value) {
+    return Number.isInteger(value) && value >= 1 && value <= 365;
+}
+
 class PotionDashboard {
     constructor() {
         this.apiBaseUrl = window.location.origin;
@@ -76,10 +88,10 @@ class PotionDashboard {
         if (storedSettings.theme) {
             this.applyTheme(storedSettings.theme);
         }
-        if (Number.isFinite(storedSettings.refreshInterval) && storedSettings.refreshInterval > 0) {
+        if (isValidRefreshIntervalSeconds(storedSettings.refreshInterval)) {
             this.refreshInterval = storedSettings.refreshInterval * 1000;
         }
-        if (Number.isFinite(storedSettings.itemsPerPage) && storedSettings.itemsPerPage > 0) {
+        if (isValidItemsPerPage(storedSettings.itemsPerPage)) {
             this.pageSize = storedSettings.itemsPerPage;
         }
         if (storedSettings.compactMode === true) {
@@ -560,6 +572,11 @@ class PotionDashboard {
 
     saveAdvancedSettings() {
         const form = document.getElementById('advanced-settings-form');
+        // The save button lives outside the form, so clicks do not trigger the
+        // browser's min/max/step constraint validation by themselves.
+        if (!form.reportValidity()) {
+            return;
+        }
         const formData = new FormData(form);
 
         const settings = {
@@ -623,14 +640,21 @@ class PotionDashboard {
         this.applyTheme(settings.theme);
 
         // Apply refresh interval
-        if (Number.isFinite(settings.refreshInterval) && settings.refreshInterval > 0) {
+        if (isValidRefreshIntervalSeconds(settings.refreshInterval)) {
             this.refreshInterval = settings.refreshInterval * 1000;
         }
         if (this.autoRefreshTimer) {
             clearInterval(this.autoRefreshTimer);
-            if (settings.autoRefresh) {
-                this.startAutoRefresh();
-            }
+            this.autoRefreshTimer = null;
+        }
+        if (settings.autoRefresh) {
+            this.startAutoRefresh();
+        }
+
+        if (isValidItemsPerPage(settings.itemsPerPage)) {
+            this.pageSize = settings.itemsPerPage;
+            this.currentPage = 1;
+            this.renderLogsTable();
         }
 
         // Apply compact mode
@@ -1277,7 +1301,7 @@ class PotionDashboard {
             }
             const data = await response.json();
             const retentionDays = this.getStoredSettings().retentionDays;
-            const cutoff = Number.isFinite(retentionDays) && retentionDays > 0
+            const cutoff = isValidRetentionDays(retentionDays)
                 ? Date.now() - retentionDays * 86400000
                 : -Infinity;
             this.logsData = (data.alerts || []).map(a => ({

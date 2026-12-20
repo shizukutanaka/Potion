@@ -26,6 +26,27 @@ public class ProcessRunnerTests : IDisposable
         _processRunner.Dispose();
     }
 
+    [Theory]
+    [InlineData("8796093022208")] // 2^43 MB: the byte conversion overflows exactly to long.MinValue without saturation.
+    [InlineData("9223372036854775807")]
+    public void ConfiguredMemoryLimit_HugeMegabyteValue_SaturatesBeforeByteConversion(string value)
+    {
+        const string variableName = "POTION_PROCESS_MAX_MEMORY_MB";
+        var previous = Environment.GetEnvironmentVariable(variableName);
+        try
+        {
+            Environment.SetEnvironmentVariable(variableName, value);
+            var bytes = ProcessRunner.GetConfiguredMemoryLimit();
+
+            // The documented ceiling is 4096 MB; overflow must not wrap that to the 128 MB floor.
+            Assert.Equal(4L * 1024 * 1024 * 1024, bytes);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variableName, previous);
+        }
+    }
+
     [Fact]
     public async Task RunAsync_ValidCommand_ReturnsProcessResult()
     {
