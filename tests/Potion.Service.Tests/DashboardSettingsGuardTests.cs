@@ -7,8 +7,8 @@ namespace Potion.Service.Tests;
 
 /// <summary>
 /// Static regression contract for the dashboard settings save path. The startup path
-/// only applies a persisted refresh interval when it is finite and positive; the save
-/// path must apply the same validation before handing the value to setInterval.
+/// only applies a persisted refresh interval inside the form's declared 5-300 second
+/// range; the save path must apply the same validation before handing the value to setInterval.
 /// </summary>
 public sealed class DashboardSettingsGuardTests
 {
@@ -20,9 +20,87 @@ public sealed class DashboardSettingsGuardTests
 
         Assert.Matches(
             new Regex(
-                @"Number\.isFinite\(settings\.refreshInterval\)\s*&&\s*settings\.refreshInterval\s*>\s*0\s*\)\s*\{\s*this\.refreshInterval\s*=\s*settings\.refreshInterval\s*\*\s*1000;",
+                @"isValidRefreshIntervalSeconds\(settings\.refreshInterval\)\s*\)\s*\{\s*this\.refreshInterval\s*=\s*settings\.refreshInterval\s*\*\s*1000;",
                 RegexOptions.Singleline),
             body);
+    }
+
+    [Fact]
+    public void SaveAdvancedSettings_EnforcesDeclaredInputConstraintsBeforeReadingForm()
+    {
+        var source = ReadDashboardJavaScript();
+        var body = ExtractMethodBody(source, "saveAdvancedSettings");
+        var validationIndex = body.IndexOf("if (!form.reportValidity())", StringComparison.Ordinal);
+        var formDataIndex = body.IndexOf("new FormData(form)", StringComparison.Ordinal);
+
+        Assert.True(validationIndex >= 0, "saveAdvancedSettings must invoke browser constraint validation");
+        Assert.True(formDataIndex >= 0, "saveAdvancedSettings must read the form through FormData");
+        Assert.True(validationIndex < formDataIndex, "constraint validation must run before values are parsed and saved");
+    }
+
+    [Fact]
+    public void RefreshIntervalRestoreAndApply_UseDeclaredFiveToThreeHundredSecondRange()
+    {
+        var source = ReadDashboardJavaScript();
+        var helperBody = ExtractMethodBody(source, "function isValidRefreshIntervalSeconds");
+        var compactHelperBody = Regex.Replace(helperBody, @"\s+", " ");
+
+        Assert.Contains("Number.isInteger(value)", compactHelperBody);
+        Assert.Contains("value >= 5", compactHelperBody);
+        Assert.Contains("value <= 300", compactHelperBody);
+        Assert.Contains(
+            "isValidRefreshIntervalSeconds(storedSettings.refreshInterval)",
+            ExtractMethodBody(source, "async init"));
+        Assert.Contains(
+            "isValidRefreshIntervalSeconds(settings.refreshInterval)",
+            ExtractMethodBody(source, "applyAdvancedSettings"));
+    }
+
+    [Fact]
+    public void ApplyAdvancedSettings_RestartsAutoRefreshEvenWhenInitiallyDisabled()
+    {
+        var source = ReadDashboardJavaScript();
+        var body = ExtractMethodBody(source, "applyAdvancedSettings");
+        var compactBody = Regex.Replace(body, @"\s+", " ");
+
+        Assert.Contains("this.autoRefreshTimer = null;", compactBody);
+        Assert.Matches(
+            new Regex(@"if \(settings\.autoRefresh\) \{\s*this\.startAutoRefresh\(\);", RegexOptions.Singleline),
+            body);
+    }
+
+    [Fact]
+    public void ItemsPerPageRestoreAndApply_UseDeclaredSelectValues()
+    {
+        var source = ReadDashboardJavaScript();
+        var helperBody = ExtractMethodBody(source, "function isValidItemsPerPage");
+        var compactHelperBody = Regex.Replace(helperBody, @"\s+", " ");
+
+        Assert.Contains("[25, 50, 100, 200].includes(value)", compactHelperBody);
+        Assert.Contains(
+            "isValidItemsPerPage(storedSettings.itemsPerPage)",
+            ExtractMethodBody(source, "async init"));
+
+        var applyBody = ExtractMethodBody(source, "applyAdvancedSettings");
+        var compactApplyBody = Regex.Replace(applyBody, @"\s+", " ");
+        Assert.Contains("this.pageSize = settings.itemsPerPage;", compactApplyBody);
+        Assert.Contains("this.currentPage = 1;", compactApplyBody);
+        Assert.Contains("this.renderLogsTable();", compactApplyBody);
+    }
+
+    [Fact]
+    public void RetentionDaysFilter_UsesDeclaredOneToThreeHundredSixtyFiveDayRange()
+    {
+        var source = ReadDashboardJavaScript();
+        var helperBody = ExtractMethodBody(source, "function isValidRetentionDays");
+        var compactHelperBody = Regex.Replace(helperBody, @"\s+", " ");
+
+        Assert.Contains("Number.isInteger(value)", compactHelperBody);
+        Assert.Contains("value >= 1", compactHelperBody);
+        Assert.Contains("value <= 365", compactHelperBody);
+        Assert.Contains(
+            "isValidRetentionDays(retentionDays)",
+            ExtractMethodBody(source, "async loadLogsData"));
     }
 
     [Fact]

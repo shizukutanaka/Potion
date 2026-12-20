@@ -30,7 +30,10 @@ public sealed record ProcessExecutionResult(
 public sealed class ProcessRunner : IProcessRunner, IDisposable
 {
     private const int MaxCapturedCharacters = 128_000; // Increased for better diagnostics
-    private const long DefaultMaxMemoryUsageBytes = 768 * 1024 * 1024; // 768MB - Optimized for modern systems
+    private const long BytesPerMegabyte = 1024 * 1024;
+    private const long MinMemoryUsageBytes = 128 * BytesPerMegabyte;
+    private const long MaxMemoryUsageBytes = 4096 * BytesPerMegabyte;
+    private const long DefaultMaxMemoryUsageBytes = 768 * BytesPerMegabyte; // 768MB - Optimized for modern systems
     private static readonly int MaxConcurrentProcesses = Math.Max(1, Environment.ProcessorCount / 2); // Dynamic based on CPU cores
     private readonly ILogger<ProcessRunner> logger;
     private readonly SemaphoreSlim _processSemaphore = new(MaxConcurrentProcesses, MaxConcurrentProcesses);
@@ -46,7 +49,7 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
     internal ProcessRunner(ILogger<ProcessRunner> logger, long maxMemoryUsageBytes)
     {
         this.logger = logger;
-        _maxMemoryUsageBytes = Math.Clamp(maxMemoryUsageBytes, 128 * 1024 * 1024, 4L * 1024 * 1024 * 1024);
+        _maxMemoryUsageBytes = Math.Clamp(maxMemoryUsageBytes, MinMemoryUsageBytes, MaxMemoryUsageBytes);
         _sustainedPressureThreshold = _maxMemoryUsageBytes * 0.8;
     }
 
@@ -298,9 +301,19 @@ public sealed class ProcessRunner : IProcessRunner, IDisposable
         }
     }
 
-    private static long GetConfiguredMemoryLimit()
+    internal static long GetConfiguredMemoryLimit()
     {
-        return EnvironmentVariableHelper.GetLongFromEnvironment("POTION_PROCESS_MAX_MEMORY_MB", DefaultMaxMemoryUsageBytes / (1024 * 1024)) * 1024 * 1024;
+        var memoryLimitMb = EnvironmentVariableHelper.GetLongFromEnvironment(
+            "POTION_PROCESS_MAX_MEMORY_MB",
+            DefaultMaxMemoryUsageBytes / BytesPerMegabyte);
+        // Clamp in MB before converting: multiplying a huge but parseable env
+        // value directly can overflow long and wrap the configured ceiling into
+        // a negative byte count (which the byte-level clamp then reads as 128MB).
+        var clampedMb = Math.Clamp(
+            memoryLimitMb,
+            MinMemoryUsageBytes / BytesPerMegabyte,
+            MaxMemoryUsageBytes / BytesPerMegabyte);
+        return clampedMb * BytesPerMegabyte;
     }
 
     public void Dispose()

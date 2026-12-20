@@ -1,7 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Potion.Service.Hubs;
 using Potion.Service.Infrastructure;
 using Potion.Service.Options;
@@ -98,48 +95,8 @@ class Program
                 return 1;
             }
 
-            // Overlay semantics: the external file layers on top of the bundled
-            // defaults, so validate the merged view — a file that omits
-            // RemediationPolicy inherits the bundled section and is valid.
-            var defaultsJson = JsonSerializer.Serialize(BuildDefaultConfig());
-            using var defaultsStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(defaultsJson));
-            var config = new ConfigurationBuilder()
-                .AddJsonStream(defaultsStream)
-                .AddJsonFile(configPath, optional: false)
-                .Build();
-
-            var services = new ServiceCollection();
-            services.AddOptions<RemediationPolicyOptions>()
-                .Bind(config.GetSection("RemediationPolicy"));
-            services.AddOptions<MemoryMonitorOptions>()
-                .Bind(config.GetSection(MemoryMonitorOptions.SectionName));
-            services.AddOptions<PerformanceOptimizerOptions>()
-                .Bind(config.GetSection(PerformanceOptimizerOptions.SectionName));
-
-            var serviceProvider = services.BuildServiceProvider();
-            var failures = new List<string>();
-
-            var policy = serviceProvider.GetRequiredService<IOptions<RemediationPolicyOptions>>().Value;
-            if (policy.MaxConcurrency < 1)
-            {
-                failures.Add("RemediationPolicy:MaxConcurrency must be >= 1");
-            }
-            if (policy.CommandAllowlist.Count == 0)
-            {
-                failures.Add("RemediationPolicy:CommandAllowlist must not be empty");
-            }
-            var taskNames = policy.Tasks.Select(t => t.Name).ToList();
-            if (taskNames.Count != taskNames.Distinct(StringComparer.OrdinalIgnoreCase).Count())
-            {
-                failures.Add("RemediationPolicy:Tasks contains duplicate task names");
-            }
-            foreach (var task in policy.Tasks)
-            {
-                if (!policy.CommandAllowlist.Contains(task.Command, StringComparer.OrdinalIgnoreCase))
-                {
-                    failures.Add($"Task '{task.Name}' command '{task.Command}' is not in CommandAllowlist");
-                }
-            }
+            var mergedConfiguration = OperatorConfigurationValidator.BuildMergedConfiguration(configPath);
+            var failures = OperatorConfigurationValidator.Validate(mergedConfiguration);
 
             if (failures.Count == 0)
             {
