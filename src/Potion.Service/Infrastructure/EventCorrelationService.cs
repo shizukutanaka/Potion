@@ -109,6 +109,12 @@ public class EventCorrelationService : IHostedService, IDisposable
                 "EventCorrelation:CorrelationWindowMinutes must be a positive number of minutes when event correlation is enabled.");
         }
 
+        if (_options.CorrelationWindowMinutes > 71580)
+        {
+            throw new InvalidOperationException(
+                "EventCorrelation:CorrelationWindowMinutes cannot exceed 71580 minutes.");
+        }
+
         if (_options.MaxEventsToCorrelate <= 0)
         {
             throw new InvalidOperationException(

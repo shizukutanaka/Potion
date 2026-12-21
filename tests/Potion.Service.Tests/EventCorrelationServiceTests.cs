@@ -32,6 +32,26 @@ public sealed class EventCorrelationServiceTests
     }
 
     [Fact]
+    public async Task StartAsync_WindowAboveTimerLimit_ThrowsWhenEnabled()
+    {
+        var service = CreateService(new EventCorrelationOptions { Enabled = true, CorrelationWindowMinutes = 71581 });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.StartAsync(CancellationToken.None));
+        Assert.Contains("71580", ex.Message);
+    }
+
+    [Fact]
+    public async Task StartAsync_WindowAtTimerLimit_IsAccepted()
+    {
+        var service = CreateService(new EventCorrelationOptions { Enabled = true, CorrelationWindowMinutes = 71580 });
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+        service.Dispose();
+    }
+
+    [Fact]
     public async Task StartAsync_ZeroBuffer_ThrowsWhenEnabled()
     {
         var service = CreateService(new EventCorrelationOptions { Enabled = true, MaxEventsToCorrelate = 0 });

@@ -16,7 +16,7 @@ internal static class OperatorConfigurationValidator
         options.MaxConcurrentUsers > 0;
 
     internal static bool IsEventCorrelationWindowValid(EventCorrelationOptions options) =>
-        !options.Enabled || options.CorrelationWindowMinutes > 0;
+        !options.Enabled || options.CorrelationWindowMinutes is >= 1 and <= 71580;
 
     internal static bool IsEventCorrelationBufferValid(EventCorrelationOptions options) =>
         !options.Enabled || options.MaxEventsToCorrelate > 0;
