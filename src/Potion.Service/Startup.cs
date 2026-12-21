@@ -120,7 +120,7 @@ public class Startup
         services.AddOptions<EventCorrelationOptions>()
             .Bind(Configuration.GetSection("EventCorrelation"))
             .Validate(OperatorConfigurationValidator.IsEventCorrelationWindowValid,
-                "EventCorrelation:CorrelationWindowMinutes must be positive when enabled.")
+                "EventCorrelation:CorrelationWindowMinutes must be 1-71580 minutes when enabled.")
             .Validate(OperatorConfigurationValidator.IsEventCorrelationBufferValid,
                 "EventCorrelation:MaxEventsToCorrelate must be positive when enabled.")
             .ValidateOnStart();

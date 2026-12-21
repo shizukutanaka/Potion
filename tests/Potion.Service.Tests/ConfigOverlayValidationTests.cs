@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using Microsoft.Extensions.Configuration;
@@ -61,5 +62,22 @@ public sealed class ConfigOverlayValidationTests
         Assert.True(RemediationPolicyOptionsValidators.ArgumentsAreSafe(policy), "Remediation policy contains unsafe task arguments");
         Assert.True(RemediationPolicyOptionsValidators.ArgumentsAreAllowlisted(policy), "Remediation policy uses arguments outside the command argument allowlist");
         Assert.True(RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(policy), "Remediation policy contains invalid maintenance windows");
+    }
+
+    [Fact]
+    public void EventCorrelationWindow_AboveTimerLimit_FailsStartupValidator()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"))
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["EventCorrelation:Enabled"] = "true",
+                ["EventCorrelation:CorrelationWindowMinutes"] = "71581",
+            })
+            .Build();
+
+        var eventCorrelation = configuration.GetSection("EventCorrelation").Get<EventCorrelationOptions>() ?? new EventCorrelationOptions();
+
+        Assert.False(OperatorConfigurationValidator.IsEventCorrelationWindowValid(eventCorrelation));
     }
 }
