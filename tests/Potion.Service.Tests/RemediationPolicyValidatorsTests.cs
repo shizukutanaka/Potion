@@ -135,6 +135,39 @@ public sealed class RemediationPolicyValidatorsTests
     }
 
     [Fact]
+    public void MaintenanceWindows_EqualStartAndEnd_ThrowsWithTag()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption { Tag = "equal", StartTime = "08:00", EndTime = "08:00" }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(options));
+        Assert.Contains("equal", ex.Message);
+        Assert.Contains("equal start and end", ex.Message, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("08:00", "18:00")]
+    [InlineData("22:00", "06:00")]
+    public void MaintenanceWindows_NonEmptyTimeRange_IsValid(string startTime, string endTime)
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption { Tag = "nonempty", StartTime = startTime, EndTime = endTime }
+            }
+        };
+
+        Assert.True(RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(options));
+    }
+
+    [Fact]
     public void MaintenanceWindows_DuplicateTag_Throws()
     {
         var options = new RemediationPolicyOptions

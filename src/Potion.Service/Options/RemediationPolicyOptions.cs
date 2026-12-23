@@ -331,6 +331,11 @@ public static partial class RemediationPolicyOptionsValidators
                 throw new ValidationException($"Invalid time format in maintenance window '{window.Tag}'");
             }
 
+            if (startTime == endTime)
+            {
+                throw new ValidationException($"Maintenance window '{window.Tag}' must not have equal start and end times");
+            }
+
             if (window.DaysOfWeek.Count == 0)
             {
                 throw new ValidationException($"Maintenance window '{window.Tag}' must have at least one day of week");
