@@ -222,6 +222,46 @@ public sealed class RemediationPolicyValidatorsTests
     }
 
     [Fact]
+    public void MaintenanceWindows_UndefinedDayOfWeek_ThrowsWithTagAndValue()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption
+                {
+                    Tag = "undefined-day",
+                    DaysOfWeek = new List<DayOfWeek> { DayOfWeek.Monday, (DayOfWeek)99 }
+                }
+            }
+        };
+
+        var ex = Assert.Throws<ValidationException>(
+            () => RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(options));
+        Assert.Contains("undefined-day", ex.Message);
+        Assert.Contains("undefined day of week", ex.Message, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("99", ex.Message);
+    }
+
+    [Fact]
+    public void MaintenanceWindows_OnlyDefinedDaysOfWeek_IsValid()
+    {
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption
+                {
+                    Tag = "defined-days",
+                    DaysOfWeek = new List<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Saturday }
+                }
+            }
+        };
+
+        Assert.True(RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(options));
+    }
+
+    [Fact]
     public void ArgumentsAreSafe_AcceptsBenignArguments()
     {
         var options = new RemediationPolicyOptions
