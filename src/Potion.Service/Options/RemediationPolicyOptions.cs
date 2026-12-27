@@ -340,6 +340,17 @@ public static partial class RemediationPolicyOptionsValidators
             {
                 throw new ValidationException($"Maintenance window '{window.Tag}' must have at least one day of week");
             }
+
+            var undefinedDays = window.DaysOfWeek
+                .Where(day => !Enum.IsDefined(day))
+                .Select(day => (int)day)
+                .Distinct()
+                .ToList();
+            if (undefinedDays.Count > 0)
+            {
+                throw new ValidationException(
+                    $"Maintenance window '{window.Tag}' contains undefined day of week value(s): {string.Join(", ", undefinedDays)}");
+            }
         }
 
         return true;
