@@ -244,6 +244,26 @@ public sealed class RemediationPolicyValidatorsTests
     }
 
     [Fact]
+    public void MaintenanceWindows_UnspecifiedDaysOfWeek_IsValid()
+    {
+        // DaysOfWeek left unset means "not specified" and resolves to every
+        // day; only an explicitly empty list is rejected (see
+        // MaintenanceWindows_EmptyDaysOfWeek_Throws).
+        var options = new RemediationPolicyOptions
+        {
+            MaintenanceWindows =
+            {
+                new MaintenanceWindowOption
+                {
+                    Tag = "unspecified-days"
+                }
+            }
+        };
+
+        Assert.True(RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid(options));
+    }
+
+    [Fact]
     public void MaintenanceWindows_OnlyDefinedDaysOfWeek_IsValid()
     {
         var options = new RemediationPolicyOptions

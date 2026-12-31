@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.Extensions.Configuration;
 using Potion.Service.Hubs;
 using Potion.Service.Infrastructure;
@@ -41,6 +43,76 @@ public sealed class OptionsBindingTests
         Assert.NotNull(compliance);
         Assert.NotNull(remediationPolicy);
         Assert.InRange(remediationPolicy!.MaxConcurrency, 1, 8);
+    }
+
+    [Fact]
+    public void ConfiguredDaysOfWeek_BindsExactlyTheConfiguredDays()
+    {
+        // Regression: DaysOfWeek used to default to all seven days and the
+        // configuration binder appends to a pre-populated collection, so a
+        // window configured for Monday only silently applied on every day.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:MaintenanceWindows:0:Tag"] = "probe",
+                ["RemediationPolicy:MaintenanceWindows:0:StartTime"] = "08:00",
+                ["RemediationPolicy:MaintenanceWindows:0:EndTime"] = "18:00",
+                ["RemediationPolicy:MaintenanceWindows:0:DaysOfWeek:0"] = "Monday",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var window = Assert.Single(policy!.MaintenanceWindows);
+        Assert.Equal(new[] { DayOfWeek.Monday }, window.DaysOfWeek);
+        Assert.Equal(new[] { DayOfWeek.Monday }, window.EffectiveDaysOfWeek);
+        Assert.True(window.Includes(DayOfWeek.Monday));
+        Assert.False(window.Includes(DayOfWeek.Tuesday));
+    }
+
+    [Fact]
+    public void OmittedDaysOfWeek_ResolvesToAllDays()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:MaintenanceWindows:0:Tag"] = "probe",
+                ["RemediationPolicy:MaintenanceWindows:0:StartTime"] = "08:00",
+                ["RemediationPolicy:MaintenanceWindows:0:EndTime"] = "18:00",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var window = Assert.Single(policy!.MaintenanceWindows);
+        Assert.Null(window.DaysOfWeek);
+        Assert.Equal(Enum.GetValues<DayOfWeek>(), window.EffectiveDaysOfWeek);
+        Assert.All(Enum.GetValues<DayOfWeek>(), day => Assert.True(window.Includes(day)));
+    }
+
+    [Fact]
+    public void BaseConfig_MaintenanceWindows_ApplyOnlyOnConfiguredDays()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"))
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var overnight = policy!.MaintenanceWindows.Single(w => w.Tag == "overnight");
+        Assert.Equal(
+            new[] { DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday },
+            overnight.EffectiveDaysOfWeek);
+        Assert.False(overnight.Includes(DayOfWeek.Friday));
+
+        var businessHours = policy.MaintenanceWindows.Single(w => w.Tag == "business_hours");
+        Assert.Equal(
+            new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday },
+            businessHours.EffectiveDaysOfWeek);
+        Assert.False(businessHours.Includes(DayOfWeek.Saturday));
     }
 
     [Fact]
