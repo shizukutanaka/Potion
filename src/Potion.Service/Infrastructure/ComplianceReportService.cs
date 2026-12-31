@@ -12,7 +12,22 @@ namespace Potion.Service.Infrastructure;
 public class ComplianceOptions
 {
     public bool Enabled { get; set; } = false;
-    public List<string> Standards { get; set; } = new() { "GDPR", "HIPAA", "PCI-DSS" };
+
+    // Null means "not specified" and resolves to the default standards (see
+    // EffectiveStandards). The default must stay null: the configuration
+    // binder appends configured values to a pre-populated collection instead
+    // of replacing it, so a non-empty default here would silently widen
+    // every configured list — an operator who configured only "GDPR" would
+    // still get GDPR, HIPAA and PCI-DSS, plus a duplicate GDPR (measured).
+    public List<string>? Standards { get; set; }
+
+    private static readonly List<string> DefaultStandards = new() { "GDPR", "HIPAA", "PCI-DSS" };
+
+    /// <summary>
+    /// The standards to report on: the configured standards, or the default
+    /// standards when <see cref="Standards"/> was not specified.
+    /// </summary>
+    public IReadOnlyList<string> EffectiveStandards => Standards ?? DefaultStandards;
     public int ReportIntervalHours { get; set; } = 24;
     public string ReportDirectory { get; set; } = "reports/compliance";
 }
@@ -61,7 +76,7 @@ public class ComplianceReportService : IHostedService, IDisposable
         }
 
         _logger.LogInformation("Starting compliance report service with standards: {Standards}",
-            string.Join(", ", _options.Standards));
+            string.Join(", ", _options.EffectiveStandards));
 
         _reportLoop = new PeriodicAsyncLoop(
             TimeSpan.Zero,
@@ -97,7 +112,7 @@ public class ComplianceReportService : IHostedService, IDisposable
             Standards = new Dictionary<string, ComplianceStatus>()
         };
 
-        foreach (var standard in _options.Standards)
+        foreach (var standard in _options.EffectiveStandards)
         {
             report.Standards[standard] = EvaluateCompliance(standard, healthSnapshot);
         }

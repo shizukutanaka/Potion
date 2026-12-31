@@ -116,6 +116,62 @@ public sealed class OptionsBindingTests
     }
 
     [Fact]
+    public void ConfiguredStandards_BindExactlyTheConfiguredStandards()
+    {
+        // Regression: Standards used to default to GDPR/HIPAA/PCI-DSS and
+        // the configuration binder appends to a pre-populated collection,
+        // so an operator who configured only "GDPR" still got all three
+        // default standards, plus a duplicate GDPR.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Compliance:Enabled"] = "true",
+                ["Compliance:Standards:0"] = "GDPR",
+            })
+            .Build();
+
+        var compliance = configuration.GetSection("Compliance").Get<ComplianceOptions>();
+
+        Assert.NotNull(compliance);
+        Assert.Equal(new[] { "GDPR" }, compliance!.Standards);
+        Assert.Equal(new[] { "GDPR" }, compliance.EffectiveStandards);
+    }
+
+    [Fact]
+    public void ConfiguredCustomStandard_ReplacesTheDefaults()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Compliance:Enabled"] = "true",
+                ["Compliance:Standards:0"] = "SOC2",
+            })
+            .Build();
+
+        var compliance = configuration.GetSection("Compliance").Get<ComplianceOptions>();
+
+        Assert.NotNull(compliance);
+        Assert.Equal(new[] { "SOC2" }, compliance!.EffectiveStandards);
+    }
+
+    [Fact]
+    public void OmittedStandards_ResolveToTheDefaults()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Compliance:Enabled"] = "true",
+            })
+            .Build();
+
+        var compliance = configuration.GetSection("Compliance").Get<ComplianceOptions>();
+
+        Assert.NotNull(compliance);
+        Assert.Null(compliance!.Standards);
+        Assert.Equal(new[] { "GDPR", "HIPAA", "PCI-DSS" }, compliance.EffectiveStandards);
+    }
+
+    [Fact]
     public void BaseConfig_CommandAllowlist_IsNonEmpty()
     {
         var configuration = new ConfigurationBuilder()
