@@ -214,13 +214,13 @@ public sealed class RemediationScheduler : BackgroundService, IRemediationSchedu
 
         if (start <= end)
         {
-            return window.DaysOfWeek.Contains(localNow.DayOfWeek) && t >= start && t < end;
+            return window.Includes(localNow.DayOfWeek) && t >= start && t < end;
         }
 
         // Overnight window (e.g. 22:00–06:00): inside when today's date is listed
         // and we're past start, OR yesterday's date is listed and we're before end.
-        return (window.DaysOfWeek.Contains(localNow.DayOfWeek) && t >= start)
-            || (window.DaysOfWeek.Contains(localNow.AddDays(-1).DayOfWeek) && t < end);
+        return (window.Includes(localNow.DayOfWeek) && t >= start)
+            || (window.Includes(localNow.AddDays(-1).DayOfWeek) && t < end);
     }
 
     private async Task RunTaskWhenDueAsync(RemediationTask task, CancellationToken stoppingToken)

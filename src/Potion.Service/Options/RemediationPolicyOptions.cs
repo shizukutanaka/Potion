@@ -88,8 +88,26 @@ public sealed class MaintenanceWindowOption
     [RegularExpression(@"^([01]?\d|2[0-3]):[0-5]\d$", ErrorMessage = "EndTime must be in HH:mm format.")]
     public string EndTime { get; set; } = "23:59";
 
+    // Null means "not specified" and resolves to every day of the week (see
+    // EffectiveDaysOfWeek). The default must stay null: the configuration
+    // binder appends configured values to a pre-populated collection instead
+    // of replacing it, so a non-empty default here would silently widen
+    // every configured window to all seven days (measured: binding only
+    // "Monday" produced all seven days plus a duplicate Monday). An
+    // explicitly empty list is a configuration error and is rejected by
+    // RemediationPolicyOptionsValidators.MaintenanceWindowsAreValid.
     [MinLength(1)]
-    public List<DayOfWeek> DaysOfWeek { get; set; } = Enum.GetValues<DayOfWeek>().ToList();
+    public List<DayOfWeek>? DaysOfWeek { get; set; }
+
+    private static readonly List<DayOfWeek> AllDays = Enum.GetValues<DayOfWeek>().ToList();
+
+    /// <summary>
+    /// The days this window applies to: the configured days, or every day
+    /// of the week when <see cref="DaysOfWeek"/> was not specified.
+    /// </summary>
+    public IReadOnlyList<DayOfWeek> EffectiveDaysOfWeek => DaysOfWeek ?? AllDays;
+
+    public bool Includes(DayOfWeek day) => EffectiveDaysOfWeek.Contains(day);
 }
 
 public static partial class RemediationPolicyOptionsValidators
@@ -336,12 +354,15 @@ public static partial class RemediationPolicyOptionsValidators
                 throw new ValidationException($"Maintenance window '{window.Tag}' must not have equal start and end times");
             }
 
-            if (window.DaysOfWeek.Count == 0)
+            // Null DaysOfWeek means "not specified" and resolves to every
+            // day (see MaintenanceWindowOption.EffectiveDaysOfWeek); only an
+            // explicitly empty list is an error.
+            if (window.DaysOfWeek is { Count: 0 })
             {
                 throw new ValidationException($"Maintenance window '{window.Tag}' must have at least one day of week");
             }
 
-            var undefinedDays = window.DaysOfWeek
+            var undefinedDays = window.EffectiveDaysOfWeek
                 .Where(day => !Enum.IsDefined(day))
                 .Select(day => (int)day)
                 .Distinct()
