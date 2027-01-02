@@ -183,4 +183,106 @@ public sealed class OptionsBindingTests
         Assert.NotNull(policy);
         Assert.NotEmpty(policy!.CommandAllowlist);
     }
+
+    // The remaining RemediationPolicy collections default to empty, so today a
+    // configured value binds exactly as configured. These pins exist so that a
+    // future non-empty default cannot silently widen them: the configuration
+    // binder appends to a pre-populated collection instead of replacing it
+    // (the DaysOfWeek / Standards regressions above), and without an
+    // exact-binding assertion per property that change would go undetected.
+
+    [Fact]
+    public void ConfiguredCommandAllowlist_BindsExactlyTheConfiguredEntries()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:CommandAllowlist:0"] = "probe.exe",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        Assert.Equal(new[] { "probe.exe" }, policy!.CommandAllowlist);
+    }
+
+    [Fact]
+    public void ConfiguredCommandArgumentAllowlist_BindsExactlyTheConfiguredEntries()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:CommandArgumentAllowlist:probe.exe:0"] = "/safe",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var entry = Assert.Single(policy!.CommandArgumentAllowlist);
+        Assert.Equal("probe.exe", entry.Key);
+        Assert.Equal(new[] { "/safe" }, entry.Value);
+    }
+
+    [Fact]
+    public void ConfiguredMaintenanceWindows_BindExactlyTheConfiguredWindows()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:MaintenanceWindows:0:Tag"] = "first",
+                ["RemediationPolicy:MaintenanceWindows:0:StartTime"] = "08:00",
+                ["RemediationPolicy:MaintenanceWindows:0:EndTime"] = "18:00",
+                ["RemediationPolicy:MaintenanceWindows:1:Tag"] = "second",
+                ["RemediationPolicy:MaintenanceWindows:1:StartTime"] = "20:00",
+                ["RemediationPolicy:MaintenanceWindows:1:EndTime"] = "23:00",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        Assert.Equal(new[] { "first", "second" }, policy!.MaintenanceWindows.Select(w => w.Tag));
+    }
+
+    [Fact]
+    public void ConfiguredTasks_BindExactlyTheConfiguredTasks()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:Tasks:0:Name"] = "probe_task",
+                ["RemediationPolicy:Tasks:0:DisplayName"] = "Probe Task",
+                ["RemediationPolicy:Tasks:0:Command"] = "probe.exe",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var task = Assert.Single(policy!.Tasks);
+        Assert.Equal("probe_task", task.Name);
+    }
+
+    [Fact]
+    public void ConfiguredAllowedExitCodes_BindExactlyTheConfiguredCodes()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RemediationPolicy:Tasks:0:Name"] = "probe_task",
+                ["RemediationPolicy:Tasks:0:DisplayName"] = "Probe Task",
+                ["RemediationPolicy:Tasks:0:Command"] = "probe.exe",
+                ["RemediationPolicy:Tasks:0:AllowedExitCodes:0"] = "3",
+                ["RemediationPolicy:Tasks:0:AllowedExitCodes:1"] = "7",
+            })
+            .Build();
+
+        var policy = configuration.GetSection("RemediationPolicy").Get<RemediationPolicyOptions>();
+
+        Assert.NotNull(policy);
+        var task = Assert.Single(policy!.Tasks);
+        Assert.Equal(new[] { 3, 7 }, task.AllowedExitCodes);
+    }
 }
